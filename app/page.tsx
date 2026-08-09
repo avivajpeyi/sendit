@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import type { ChangeEvent } from "react";
 import { Pause, Play, Loader2 } from "lucide-react";
 import { usePoseDetection } from "@/hooks/usePoseDetection";
 import { VideoUploader } from "@/components/VideoUploader";
@@ -36,12 +37,22 @@ function sampleVideoColor(
   return { r, g, b };
 }
 
+function formatTime(ms: number): string {
+  const totalSeconds = Math.max(0, ms / 1000);
+  const m = Math.floor(totalSeconds / 60);
+  const s = Math.floor(totalSeconds % 60)
+    .toString()
+    .padStart(2, "0");
+  return `${m}:${s}`;
+}
+
 export default function Home() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [videoReady, setVideoReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [durationMs, setDurationMs] = useState(0);
   const lastTimeBucketRef = useRef(-1);
 
   const [poseFrames, setPoseFrames] = useState<PoseFrame[]>([]);
@@ -68,6 +79,8 @@ export default function Home() {
     setPoseFrames([]);
     setHolds([]);
     setAnalysisProgress(0);
+    setDurationMs(0);
+    setCurrentTimeMs(0);
   }, []);
 
   const handleAnalyze = useCallback(async () => {
@@ -149,6 +162,14 @@ export default function Home() {
     }
   }, []);
 
+  const handleScrub = useCallback((e: ChangeEvent<HTMLInputElement>) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const timeMs = Number(e.target.value);
+    video.currentTime = timeMs / 1000;
+    setCurrentTimeMs(timeMs);
+  }, []);
+
   const togglePlayback = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -190,23 +211,44 @@ export default function Home() {
               dynamics={analysis.dynamics}
               onCanvasClick={handleCanvasClick}
               onTimeUpdate={handleTimeUpdate}
-              onLoadedMetadata={() => setVideoReady(true)}
+              onLoadedMetadata={() => {
+                setVideoReady(true);
+                setDurationMs((videoRef.current?.duration ?? 0) * 1000);
+              }}
             />
 
-            <div className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2">
-              <button
-                onClick={togglePlayback}
-                disabled={isExporting}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-100 hover:bg-neutral-700 disabled:opacity-50"
-                aria-label={isPlaying ? "Pause" : "Play"}
-              >
-                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              </button>
-              <span className="font-mono text-xs text-neutral-400">
-                {(currentTimeMs / 1000).toFixed(1)}s
-              </span>
+            <div className="flex flex-col gap-2 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="w-10 shrink-0 font-mono text-xs text-neutral-400">
+                  {formatTime(currentTimeMs)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={durationMs || 0}
+                  step={10}
+                  value={Math.min(currentTimeMs, durationMs || 0)}
+                  onChange={handleScrub}
+                  disabled={isExporting || durationMs === 0}
+                  className="h-1 w-full flex-1 cursor-pointer accent-orange-500 disabled:cursor-not-allowed"
+                  aria-label="Seek video"
+                />
+                <span className="w-10 shrink-0 text-right font-mono text-xs text-neutral-400">
+                  {formatTime(durationMs)}
+                </span>
+              </div>
 
-              <div className="ml-auto flex items-center gap-2">
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={togglePlayback}
+                  disabled={isExporting}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-100 hover:bg-neutral-700 disabled:opacity-50"
+                  aria-label={isPlaying ? "Pause" : "Play"}
+                >
+                  {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                </button>
+
+                <div className="ml-auto flex items-center gap-2">
                 {poseError && <span className="text-xs text-red-400">{poseError}</span>}
                 {poseFrames.length > 0 && (
                   <ExportControls
@@ -231,6 +273,7 @@ export default function Home() {
                       ? "Re-analyze video"
                       : "Analyze video"}
                 </button>
+                </div>
               </div>
             </div>
           </div>
