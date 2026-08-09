@@ -10,6 +10,7 @@ interface CruxReplayProps {
   videoRef: RefObject<HTMLVideoElement>;
   activeCruxIndex: number | null;
   onActiveCruxChange: (index: number | null) => void;
+  disabled?: boolean;
 }
 
 const SLOW_MOTION_RATE = 0.25;
@@ -21,6 +22,7 @@ export function CruxReplay({
   videoRef,
   activeCruxIndex,
   onActiveCruxChange,
+  disabled,
 }: CruxReplayProps) {
   const stopTimeoutRef = useRef<number | null>(null);
 
@@ -67,7 +69,8 @@ export function CruxReplay({
         <li key={`${crux.startMs}-${i}`}>
           <button
             onClick={() => jumpToCrux(i)}
-            className={`flex w-full items-start gap-3 rounded-md border px-3 py-2 text-left text-sm transition-colors ${
+            disabled={disabled}
+            className={`flex w-full items-start gap-3 rounded-md border px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               activeCruxIndex === i
                 ? "border-orange-500 bg-orange-950/40 text-orange-200"
                 : "border-neutral-800 text-neutral-300 hover:border-neutral-600"

@@ -8,6 +8,7 @@ import { AnalysisCanvas } from "@/components/AnalysisCanvas";
 import { HoldEditor, type HoldEditMode } from "@/components/HoldEditor";
 import { MoveTimeline } from "@/components/MoveTimeline";
 import { CruxReplay } from "@/components/CruxReplay";
+import { ExportControls } from "@/components/ExportControls";
 import {
   createManualHold,
   detectHoldsAutomatic,
@@ -54,6 +55,7 @@ export default function Home() {
   const [isAutoDetecting, setIsAutoDetecting] = useState(false);
 
   const [activeCruxIndex, setActiveCruxIndex] = useState<number | null>(null);
+  const [isExporting, setIsExporting] = useState(false);
 
   const { isReady, error: poseError, analyzeVideo } = usePoseDetection();
 
@@ -194,7 +196,8 @@ export default function Home() {
             <div className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2">
               <button
                 onClick={togglePlayback}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-100 hover:bg-neutral-700"
+                disabled={isExporting}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-100 hover:bg-neutral-700 disabled:opacity-50"
                 aria-label={isPlaying ? "Pause" : "Play"}
               >
                 {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -205,9 +208,20 @@ export default function Home() {
 
               <div className="ml-auto flex items-center gap-2">
                 {poseError && <span className="text-xs text-red-400">{poseError}</span>}
+                {poseFrames.length > 0 && (
+                  <ExportControls
+                    videoRef={videoRef}
+                    poseFrames={poseFrames}
+                    holds={holds}
+                    contacts={analysis.contacts}
+                    dynamics={analysis.dynamics}
+                    disabled={isAnalyzing}
+                    onExportingChange={setIsExporting}
+                  />
+                )}
                 <button
                   onClick={handleAnalyze}
-                  disabled={!videoReady || !isReady || isAnalyzing}
+                  disabled={!videoReady || !isReady || isAnalyzing || isExporting}
                   className="flex items-center gap-2 rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
                 >
                   {isAnalyzing && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -240,6 +254,7 @@ export default function Home() {
                 moves={analysis.moves}
                 onSeek={handleSeek}
                 activeMoveIndex={activeMoveIndex}
+                disabled={isExporting}
               />
             </div>
 
@@ -250,6 +265,7 @@ export default function Home() {
                 videoRef={videoRef}
                 activeCruxIndex={activeCruxIndex}
                 onActiveCruxChange={setActiveCruxIndex}
+                disabled={isExporting}
               />
             </div>
           </div>

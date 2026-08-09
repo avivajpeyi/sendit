@@ -2,8 +2,12 @@
 
 Upload a climbing attempt, pose-track the climber, mark the holds, and get an
 automatic move-by-move breakdown plus crux (hardest-move) detection with
-slow-motion replay. Everything runs client-side in the browser — no server,
-no video upload to a backend.
+slow-motion replay — and download the whole annotated skeleton/hold overlay
+as a video file. Everything runs client-side in the browser — no server, no
+video upload to a backend.
+
+Live at `https://<owner>.github.io/sendit/` once GitHub Pages is enabled (see
+[Deploying](#deploying-to-github-pages) below).
 
 ## Stack
 
@@ -28,6 +32,8 @@ components/
   HoldEditor.tsx            Toolbar: hold-type picker, manual add/delete modes, auto-detect trigger
   MoveTimeline.tsx          Chronological "Move N: Left Hand: Hold 2 -> Hold 5" list, click-to-seek
   CruxReplay.tsx            Ranked crux candidates; "Jump to crux" seeks + plays back at 0.25x
+  ExportControls.tsx        "Download annotated video" — renders the full clip + overlay through
+                             MediaRecorder and triggers a .webm/.mp4 download
 
 hooks/
   usePoseDetection.ts       Wraps MediaPipe Pose Landmarker. `analyzeVideo()` walks the whole clip
@@ -48,6 +54,10 @@ lib/
                              "Move N: A -> B" narrative
   pipeline.ts                runAnalysisPipeline(): recomputes contacts/dynamics/moves/cruxes
                              whenever pose frames or holds change
+  renderOverlay.ts            Shared draw functions (skeleton/holds/contacts/CoM trail) used by
+                             both the live AnalysisCanvas and the video export path
+  exportVideo.ts              exportAnnotatedVideo(): plays the clip once through an offscreen
+                             canvas + MediaRecorder to produce a downloadable annotated video
 ```
 
 ### Data flow
@@ -113,21 +123,48 @@ mask with morphological open/close, and returns one candidate hold per
 contour in a plausible size range. It's a heuristic starting point — use the
 manual add/delete/reclassify tools to fix it up.
 
+**Video export** (`lib/exportVideo.ts`) draws the source video frame plus the
+same overlay used for live playback onto an offscreen canvas, captures that
+canvas as a `MediaStream` via `canvas.captureStream()`, best-effort merges in
+the source video's own audio track via `video.captureStream()`, and records
+the whole thing with `MediaRecorder` while playing the clip through once at
+1x speed. The result downloads as `.webm` (or `.mp4` where the browser's
+`MediaRecorder` supports it) — this all happens in-browser, nothing is
+uploaded anywhere.
+
 ## Running locally
 
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm run build && npm start   # production build
+npm run build && npm start   # production build (Node server)
 npm run typecheck
 ```
 
-### Cross-origin isolation
+## Deploying to GitHub Pages
 
-`next.config.ts` sets `Cross-Origin-Opener-Policy` / `Cross-Origin-Embedder-Policy`
-headers because MediaPipe's and OpenCV.js's WASM binaries want
-`SharedArrayBuffer` for full performance; without these headers they still
-run, just slower.
+`next.config.ts` builds a static export (`output: "export"`) so the app can
+be hosted directly from GitHub Pages — no server, no runtime API routes.
+`.github/workflows/deploy-pages.yml` builds and deploys on every push to
+`main`, publishing to `https://<owner>.github.io/sendit/`.
+
+One-time setup: in the repo's **Settings → Pages**, set "Source" to **GitHub
+Actions**.
+
+The build sets `NEXT_PUBLIC_BASE_PATH=/sendit` (the repo name) so routes and
+assets resolve correctly under the Pages subpath. Building locally with
+`npm run build` (no env var) uses no base path.
+
+### Cross-origin isolation trade-off
+
+MediaPipe's and OpenCV.js's WASM binaries can use `SharedArrayBuffer` for
+threaded, faster inference, but that requires `Cross-Origin-Opener-Policy` /
+`Cross-Origin-Embedder-Policy` response headers — which a static export on
+GitHub Pages cannot serve (there's no server to set them). Both libraries
+still work single-threaded without those headers, just somewhat slower on
+long clips. If you move this to a host that can set custom headers (Vercel,
+Netlify, a Node server), re-add a `headers()` block to `next.config.ts` (and
+drop `output: "export"`) to get the faster path back.
 
 ## Known limitations / next steps
 

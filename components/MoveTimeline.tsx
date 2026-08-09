@@ -6,6 +6,7 @@ interface MoveTimelineProps {
   moves: Move[];
   onSeek: (timeMs: number) => void;
   activeMoveIndex?: number | null;
+  disabled?: boolean;
 }
 
 function formatTime(ms: number): string {
@@ -15,7 +16,7 @@ function formatTime(ms: number): string {
   return `${m}:${s.padStart(4, "0")}`;
 }
 
-export function MoveTimeline({ moves, onSeek, activeMoveIndex }: MoveTimelineProps) {
+export function MoveTimeline({ moves, onSeek, activeMoveIndex, disabled }: MoveTimelineProps) {
   if (moves.length === 0) {
     return (
       <p className="text-sm text-neutral-500">
@@ -30,7 +31,8 @@ export function MoveTimeline({ moves, onSeek, activeMoveIndex }: MoveTimelinePro
         <li key={`${move.limb}-${move.index}`}>
           <button
             onClick={() => onSeek(move.startMs)}
-            className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors ${
+            disabled={disabled}
+            className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
               activeMoveIndex === move.index
                 ? "bg-orange-950/50 text-orange-200"
                 : "text-neutral-300 hover:bg-neutral-800"
