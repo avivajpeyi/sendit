@@ -174,6 +174,14 @@ drop `output: "export"`) to get the faster path back.
   noticeably longer than its own runtime to analyze. A `requestVideoFrameCallback`-driven
   live pass during normal playback would be faster but loses the ability to
   sample past the currently-buffered range.
+- Each sampled frame is downscaled (longest side capped at 640px by default,
+  `maxDimension` in `AnalyzeVideoOptions`) before it's handed to MediaPipe —
+  landmark output is normalized [0,1] so this doesn't affect coordinates,
+  it just keeps per-frame inference cost independent of the source video's
+  native resolution (phone footage is often 1080p+). Hold auto-detection
+  downscales the same way before OpenCV processing. Sample rate is a
+  separate knob (`fps`, default 12) — lower either further if analysis
+  still feels slow on very long or very high-res clips.
 - Hold auto-detection is a single global color-distance threshold; a
   textured/patterned wall or holds that are close in color to the wall will
   need more manual correction.

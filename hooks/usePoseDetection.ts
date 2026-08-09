@@ -22,6 +22,8 @@ export interface UsePoseDetectionOptions {
 
 export interface AnalyzeVideoOptions {
   fps?: number;
+  /** Downscale each sampled frame so its longest side is at most this many px before running inference. */
+  maxDimension?: number;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
 }
@@ -148,11 +150,22 @@ export function usePoseDetection(
       const landmarker = landmarkerRef.current;
       if (!landmarker) throw new Error("Pose model not ready yet");
 
-      const { fps = 15, onProgress, signal } = opts;
+      const { fps = 12, maxDimension = 640, onProgress, signal } = opts;
       const duration = video.duration;
       if (!Number.isFinite(duration) || duration <= 0) {
         throw new Error("Video has no readable duration");
       }
+
+      // Downscale each sampled frame before inference. Landmark output is
+      // normalized [0,1], so this doesn't change coordinate semantics — it
+      // just cuts the per-frame image-processing cost, which matters a lot
+      // on phone footage shot at 1080p+ sampled over a whole clip.
+      const scale = Math.min(1, maxDimension / Math.max(video.videoWidth, video.videoHeight));
+      const scratchCanvas = document.createElement("canvas");
+      scratchCanvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      scratchCanvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      const scratchCtx = scratchCanvas.getContext("2d");
+      if (!scratchCtx) throw new Error("Canvas 2D context unavailable");
 
       const stepMs = 1000 / fps;
       const totalMs = duration * 1000;
@@ -167,8 +180,9 @@ export function usePoseDetection(
         for (let t = 0; t <= totalMs; t += stepMs) {
           if (signal?.aborted) break;
           await seekTo(video, t / 1000);
+          scratchCtx.drawImage(video, 0, 0, scratchCanvas.width, scratchCanvas.height);
           const timestampMs = Math.round(t);
-          const result = landmarker.detectForVideo(video, timestampMs);
+          const result = landmarker.detectForVideo(scratchCanvas, timestampMs);
           const raw = toPoseFrame(result, timestampMs);
           if (raw) frames.push(batchSmoother.smooth(raw));
           onProgress?.(Math.min(1, t / totalMs));
