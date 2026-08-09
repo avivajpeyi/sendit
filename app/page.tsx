@@ -110,14 +110,17 @@ export default function Home() {
   }, []);
 
   // OpenCV.js's WASM module is large and can take a while to load and
-  // compile on first use. Kick that load off as soon as a video is picked
-  // (result is cached) so it's more likely to already be ready by the time
-  // the user gets to clicking "Auto-detect", instead of the wait landing
-  // right on that click.
+  // compile on first use. Kick that load off in the background once the
+  // video itself has finished loading (result is cached) so it's more
+  // likely to already be ready by the time the user clicks "Auto-detect".
+  // Deliberately waits for videoReady rather than firing on videoUrl —
+  // starting this large download/compile at the same time the video is
+  // trying to load competed for bandwidth and main-thread time badly
+  // enough on mobile to stall the video's own metadata load.
   useEffect(() => {
-    if (!videoUrl) return;
+    if (!videoReady) return;
     loadOpenCv().catch(() => undefined);
-  }, [videoUrl]);
+  }, [videoReady]);
 
   const handleAnalyze = useCallback(async () => {
     const video = videoRef.current;
