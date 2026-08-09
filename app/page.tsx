@@ -1,0 +1,260 @@
+"use client";
+
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Pause, Play, Loader2 } from "lucide-react";
+import { usePoseDetection } from "@/hooks/usePoseDetection";
+import { VideoUploader } from "@/components/VideoUploader";
+import { AnalysisCanvas } from "@/components/AnalysisCanvas";
+import { HoldEditor, type HoldEditMode } from "@/components/HoldEditor";
+import { MoveTimeline } from "@/components/MoveTimeline";
+import { CruxReplay } from "@/components/CruxReplay";
+import {
+  createManualHold,
+  detectHoldsAutomatic,
+  findHoldNear,
+  loadOpenCv,
+  removeHold,
+} from "@/lib/holdDetection";
+import { runAnalysisPipeline } from "@/lib/pipeline";
+import type { Hold, HoldType, Point2D, PoseFrame } from "@/lib/types";
+
+function sampleVideoColor(
+  video: HTMLVideoElement,
+  xNorm: number,
+  yNorm: number,
+): { r: number; g: number; b: number } {
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return { r: 128, g: 128, b: 128 };
+  ctx.drawImage(video, 0, 0);
+  const px = Math.max(0, Math.min(canvas.width - 1, Math.round(xNorm * canvas.width)));
+  const py = Math.max(0, Math.min(canvas.height - 1, Math.round(yNorm * canvas.height)));
+  const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
+  return { r, g, b };
+}
+
+export default function Home() {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
+  const [videoReady, setVideoReady] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const lastTimeBucketRef = useRef(-1);
+
+  const [poseFrames, setPoseFrames] = useState<PoseFrame[]>([]);
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState(0);
+
+  const [holds, setHolds] = useState<Hold[]>([]);
+  const [editMode, setEditMode] = useState<HoldEditMode>(null);
+  const [activeType, setActiveType] = useState<HoldType>("hand");
+  const [isCalibratingBackground, setIsCalibratingBackground] = useState(false);
+  const [isAutoDetecting, setIsAutoDetecting] = useState(false);
+
+  const [activeCruxIndex, setActiveCruxIndex] = useState<number | null>(null);
+
+  const { isReady, error: poseError, analyzeVideo } = usePoseDetection();
+
+  const analysis = useMemo(() => runAnalysisPipeline(poseFrames, holds), [poseFrames, holds]);
+
+  const handleVideoSelected = useCallback((file: File) => {
+    const url = URL.createObjectURL(file);
+    setVideoUrl(url);
+    setVideoReady(false);
+    setPoseFrames([]);
+    setHolds([]);
+    setAnalysisProgress(0);
+  }, []);
+
+  const handleAnalyze = useCallback(async () => {
+    const video = videoRef.current;
+    if (!video || !isReady) return;
+    setIsAnalyzing(true);
+    setAnalysisProgress(0);
+    try {
+      const frames = await analyzeVideo(video, {
+        fps: 12,
+        onProgress: setAnalysisProgress,
+      });
+      setPoseFrames(frames);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }, [analyzeVideo, isReady]);
+
+  const handleAutoDetect = useCallback(() => {
+    setEditMode(null);
+    setIsCalibratingBackground(true);
+  }, []);
+
+  const handleCanvasClick = useCallback(
+    async (point: Point2D) => {
+      const video = videoRef.current;
+
+      if (isCalibratingBackground) {
+        setIsCalibratingBackground(false);
+        if (!video) return;
+        const color = sampleVideoColor(video, point.x, point.y);
+        setIsAutoDetecting(true);
+        try {
+          const cv = await loadOpenCv();
+          const detected = detectHoldsAutomatic(cv, video, { backgroundColor: color });
+          setHolds((prev) => [...prev, ...detected]);
+        } catch (err) {
+          console.error("Auto hold detection failed", err);
+        } finally {
+          setIsAutoDetecting(false);
+        }
+        return;
+      }
+
+      if (editMode === "add") {
+        setHolds((prev) => [...prev, createManualHold(point.x, point.y, activeType)]);
+        return;
+      }
+
+      if (editMode === "select") {
+        const hit = findHoldNear(holds, point, 0.03);
+        if (hit) setHolds((prev) => removeHold(prev, hit.id));
+      }
+    },
+    [isCalibratingBackground, editMode, activeType, holds],
+  );
+
+  const handleRemoveHold = useCallback((id: string) => {
+    setHolds((prev) => removeHold(prev, id));
+  }, []);
+
+  const handleSeek = useCallback((timeMs: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.playbackRate = 1;
+    video.currentTime = timeMs / 1000;
+    video.pause();
+    setIsPlaying(false);
+  }, []);
+
+  const handleTimeUpdate = useCallback((timeMs: number) => {
+    // Bucket to ~100ms so this doesn't trigger a re-render every animation frame.
+    const bucket = Math.floor(timeMs / 100);
+    if (bucket !== lastTimeBucketRef.current) {
+      lastTimeBucketRef.current = bucket;
+      setCurrentTimeMs(timeMs);
+    }
+  }, []);
+
+  const togglePlayback = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      video.play().catch(() => undefined);
+      setIsPlaying(true);
+    } else {
+      video.pause();
+      setIsPlaying(false);
+    }
+  }, []);
+
+  const activeMoveIndex = useMemo(() => {
+    const move = analysis.moves.find((m) => currentTimeMs >= m.startMs && currentTimeMs <= m.endMs);
+    return move?.index ?? null;
+  }, [analysis.moves, currentTimeMs]);
+
+  return (
+    <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
+      <header>
+        <h1 className="text-2xl font-bold text-neutral-50">Sendit — Climbing Video Analysis</h1>
+        <p className="text-sm text-neutral-400">
+          Upload a climbing attempt, mark the holds, and get a pose-tracked move breakdown with
+          automatic crux detection.
+        </p>
+      </header>
+
+      {!videoUrl && <VideoUploader onVideoSelected={handleVideoSelected} />}
+
+      {videoUrl && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[2fr_1fr]">
+          <div className="flex flex-col gap-3">
+            <AnalysisCanvas
+              videoRef={videoRef}
+              videoUrl={videoUrl}
+              poseFrames={poseFrames}
+              holds={holds}
+              contacts={analysis.contacts}
+              dynamics={analysis.dynamics}
+              onCanvasClick={handleCanvasClick}
+              onTimeUpdate={handleTimeUpdate}
+              onLoadedMetadata={() => setVideoReady(true)}
+            />
+
+            <div className="flex items-center gap-3 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-2">
+              <button
+                onClick={togglePlayback}
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-neutral-800 text-neutral-100 hover:bg-neutral-700"
+                aria-label={isPlaying ? "Pause" : "Play"}
+              >
+                {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+              </button>
+              <span className="font-mono text-xs text-neutral-400">
+                {(currentTimeMs / 1000).toFixed(1)}s
+              </span>
+
+              <div className="ml-auto flex items-center gap-2">
+                {poseError && <span className="text-xs text-red-400">{poseError}</span>}
+                <button
+                  onClick={handleAnalyze}
+                  disabled={!videoReady || !isReady || isAnalyzing}
+                  className="flex items-center gap-2 rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
+                >
+                  {isAnalyzing && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {isAnalyzing
+                    ? `Analyzing… ${Math.round(analysisProgress * 100)}%`
+                    : poseFrames.length > 0
+                      ? "Re-analyze video"
+                      : "Analyze video"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-4">
+            <HoldEditor
+              holds={holds}
+              mode={editMode}
+              activeType={activeType}
+              onModeChange={setEditMode}
+              onTypeChange={setActiveType}
+              onRemoveHold={handleRemoveHold}
+              onAutoDetect={handleAutoDetect}
+              isAutoDetecting={isAutoDetecting}
+              isCalibratingBackground={isCalibratingBackground}
+            />
+
+            <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+              <h3 className="mb-3 font-semibold text-neutral-100">Move breakdown</h3>
+              <MoveTimeline
+                moves={analysis.moves}
+                onSeek={handleSeek}
+                activeMoveIndex={activeMoveIndex}
+              />
+            </div>
+
+            <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+              <h3 className="mb-3 font-semibold text-neutral-100">Crux replay</h3>
+              <CruxReplay
+                cruxes={analysis.cruxes}
+                videoRef={videoRef}
+                activeCruxIndex={activeCruxIndex}
+                onActiveCruxChange={setActiveCruxIndex}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}
