@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Pause, Play, Loader2 } from "lucide-react";
 import { usePoseDetection } from "@/hooks/usePoseDetection";
@@ -20,21 +20,46 @@ import {
 import { runAnalysisPipeline } from "@/lib/pipeline";
 import type { Hold, HoldType, Point2D, PoseFrame } from "@/lib/types";
 
-function sampleVideoColor(
-  video: HTMLVideoElement,
+// cv.imread() (from OpenCV.js) only accepts an <img>, <canvas>, or
+// OffscreenCanvas — an HTMLVideoElement throws. Auto-detect and color
+// sampling both need a still frame, so capture the video to a canvas once
+// here. Downscaling the copy also keeps OpenCV's Mat operations fast
+// regardless of the source video's native resolution.
+const AUTO_DETECT_MAX_DIMENSION = 640;
+
+function captureVideoFrame(video: HTMLVideoElement, maxDimension?: number): HTMLCanvasElement {
+  const nativeWidth = video.videoWidth;
+  const nativeHeight = video.videoHeight;
+  const scale = maxDimension ? Math.min(1, maxDimension / Math.max(nativeWidth, nativeHeight)) : 1;
+
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(nativeWidth * scale));
+  canvas.height = Math.max(1, Math.round(nativeHeight * scale));
+  const ctx = canvas.getContext("2d");
+  ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function sampleColorAt(
+  canvas: HTMLCanvasElement,
   xNorm: number,
   yNorm: number,
 ): { r: number; g: number; b: number } {
-  const canvas = document.createElement("canvas");
-  canvas.width = video.videoWidth;
-  canvas.height = video.videoHeight;
   const ctx = canvas.getContext("2d");
   if (!ctx) return { r: 128, g: 128, b: 128 };
-  ctx.drawImage(video, 0, 0);
   const px = Math.max(0, Math.min(canvas.width - 1, Math.round(xNorm * canvas.width)));
   const py = Math.max(0, Math.min(canvas.height - 1, Math.round(yNorm * canvas.height)));
   const [r, g, b] = ctx.getImageData(px, py, 1, 1).data;
   return { r, g, b };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      setTimeout(() => reject(new Error(message)), ms);
+    }),
+  ]);
 }
 
 function formatTime(ms: number): string {
@@ -64,6 +89,7 @@ export default function Home() {
   const [activeType, setActiveType] = useState<HoldType>("hand");
   const [isCalibratingBackground, setIsCalibratingBackground] = useState(false);
   const [isAutoDetecting, setIsAutoDetecting] = useState(false);
+  const [autoDetectError, setAutoDetectError] = useState<string | null>(null);
 
   const [activeCruxIndex, setActiveCruxIndex] = useState<number | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -82,6 +108,16 @@ export default function Home() {
     setDurationMs(0);
     setCurrentTimeMs(0);
   }, []);
+
+  // OpenCV.js's WASM module is large and can take a while to load and
+  // compile on first use. Kick that load off as soon as a video is picked
+  // (result is cached) so it's more likely to already be ready by the time
+  // the user gets to clicking "Auto-detect", instead of the wait landing
+  // right on that click.
+  useEffect(() => {
+    if (!videoUrl) return;
+    loadOpenCv().catch(() => undefined);
+  }, [videoUrl]);
 
   const handleAnalyze = useCallback(async () => {
     const video = videoRef.current;
@@ -103,6 +139,7 @@ export default function Home() {
 
   const handleAutoDetect = useCallback(() => {
     setEditMode(null);
+    setAutoDetectError(null);
     setIsCalibratingBackground(true);
   }, []);
 
@@ -113,14 +150,28 @@ export default function Home() {
       if (isCalibratingBackground) {
         setIsCalibratingBackground(false);
         if (!video) return;
-        const color = sampleVideoColor(video, point.x, point.y);
+        const frame = captureVideoFrame(video, AUTO_DETECT_MAX_DIMENSION);
+        const color = sampleColorAt(frame, point.x, point.y);
         setIsAutoDetecting(true);
+        setAutoDetectError(null);
         try {
-          const cv = await loadOpenCv();
-          const detected = detectHoldsAutomatic(cv, video, { backgroundColor: color });
+          const cv = await withTimeout(
+            loadOpenCv(),
+            45000,
+            "Loading the hold-detection engine timed out — try again, or place holds manually.",
+          );
+          const detected = detectHoldsAutomatic(cv, frame, { backgroundColor: color });
+          if (detected.length === 0) {
+            setAutoDetectError(
+              "No candidate holds found there — try a different wall patch, or place holds manually.",
+            );
+          }
           setHolds((prev) => [...prev, ...detected]);
         } catch (err) {
           console.error("Auto hold detection failed", err);
+          setAutoDetectError(
+            err instanceof Error ? err.message : "Auto-detection failed — try again or place holds manually.",
+          );
         } finally {
           setIsAutoDetecting(false);
         }
@@ -289,6 +340,7 @@ export default function Home() {
               onAutoDetect={handleAutoDetect}
               isAutoDetecting={isAutoDetecting}
               isCalibratingBackground={isCalibratingBackground}
+              autoDetectError={autoDetectError}
             />
 
             <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">

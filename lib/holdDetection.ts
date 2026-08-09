@@ -54,7 +54,11 @@ const DEFAULT_OPTIONS: Required<AutoDetectOptions> = {
  */
 export function detectHoldsAutomatic(
   cv: Cv,
-  source: HTMLCanvasElement | HTMLImageElement | HTMLVideoElement,
+  // OpenCV.js's imread() only supports HTMLImageElement, HTMLCanvasElement,
+  // and OffscreenCanvas — passing an HTMLVideoElement throws. Callers must
+  // draw the current video frame to a canvas first (see captureVideoFrame
+  // in app/page.tsx) and pass that canvas here.
+  source: HTMLCanvasElement | HTMLImageElement | OffscreenCanvas,
   options: AutoDetectOptions = {},
 ): Hold[] {
   const opts = { ...DEFAULT_OPTIONS, ...options };

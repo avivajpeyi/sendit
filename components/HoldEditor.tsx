@@ -15,6 +15,7 @@ interface HoldEditorProps {
   onAutoDetect: () => void;
   isAutoDetecting: boolean;
   isCalibratingBackground: boolean;
+  autoDetectError?: string | null;
 }
 
 const TYPE_OPTIONS: { type: HoldType; label: string; icon: typeof Hand }[] = [
@@ -35,6 +36,7 @@ export function HoldEditor({
   onAutoDetect,
   isAutoDetecting,
   isCalibratingBackground,
+  autoDetectError,
 }: HoldEditorProps) {
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-neutral-800 bg-neutral-900 p-4">
@@ -87,12 +89,16 @@ export function HoldEditor({
       <p className="text-xs text-neutral-500">
         {isCalibratingBackground
           ? "Click a patch of bare wall on the video to calibrate auto-detection."
-          : mode === "add"
-            ? `Click the video to place a ${activeType} hold.`
-            : mode === "select"
-              ? "Click a hold on the video to delete it."
-              : "Pick a hold type to place manually, or auto-detect from the current frame."}
+          : isAutoDetecting
+            ? "Loading the hold-detection engine — first use can take up to a minute."
+            : mode === "add"
+              ? `Click the video to place a ${activeType} hold.`
+              : mode === "select"
+                ? "Click a hold on the video to delete it."
+                : "Pick a hold type to place manually, or auto-detect from the current frame."}
       </p>
+
+      {autoDetectError && <p className="text-xs text-red-400">{autoDetectError}</p>}
 
       {holds.length > 0 && (
         <ul className="max-h-48 space-y-1 overflow-y-auto text-sm">
