@@ -123,6 +123,19 @@ mask with morphological open/close, and returns one candidate hold per
 contour in a plausible size range. It's a heuristic starting point — use the
 manual add/delete/reclassify tools to fix it up.
 
+> **Auto-detect is currently disabled in the UI** (`autoDetectDisabled` on
+> `<HoldEditor>` in `app/page.tsx`). Loading `@techstark/opencv-js`'s ~10MB
+> WASM module was observed to freeze the page hard on real mobile devices —
+> not just slow, unresponsive to any input for an extended period — which is
+> worse than not having the feature. The detection code itself
+> (`detectHoldsAutomatic`, `loadOpenCv`) is intact and correct (it was
+> separately fixed to capture video frames to a canvas, since `cv.imread()`
+> doesn't accept `<video>` elements directly); re-enabling it safely needs
+> the OpenCV load and Mat processing moved off the main thread into a Web
+> Worker so it can't block the UI, which hasn't been done yet. Manual hold
+> placement (click a hold-type chip, then click the video) fully covers hold
+> marking in the meantime.
+
 **Video export** (`lib/exportVideo.ts`) draws the source video frame plus the
 same overlay used for live playback onto an offscreen canvas, captures that
 canvas as a `MediaStream` via `canvas.captureStream()`, best-effort merges in

@@ -16,6 +16,7 @@ interface HoldEditorProps {
   isAutoDetecting: boolean;
   isCalibratingBackground: boolean;
   autoDetectError?: string | null;
+  autoDetectDisabled?: boolean;
 }
 
 const TYPE_OPTIONS: { type: HoldType; label: string; icon: typeof Hand }[] = [
@@ -37,6 +38,7 @@ export function HoldEditor({
   isAutoDetecting,
   isCalibratingBackground,
   autoDetectError,
+  autoDetectDisabled,
 }: HoldEditorProps) {
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-neutral-800 bg-neutral-900 p-4">
@@ -44,7 +46,8 @@ export function HoldEditor({
         <h3 className="font-semibold text-neutral-100">Holds ({holds.length})</h3>
         <button
           onClick={onAutoDetect}
-          disabled={isAutoDetecting || isCalibratingBackground}
+          disabled={autoDetectDisabled || isAutoDetecting || isCalibratingBackground}
+          title={autoDetectDisabled ? "Temporarily disabled — freezes the page on some devices. Place holds manually instead." : undefined}
           className="flex items-center gap-1.5 rounded-md bg-orange-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-500 disabled:opacity-50"
         >
           <Wand2 className="h-4 w-4" />
@@ -52,9 +55,18 @@ export function HoldEditor({
             ? "Click bare wall..."
             : isAutoDetecting
               ? "Detecting..."
-              : "Auto-detect"}
+              : autoDetectDisabled
+                ? "Auto-detect (disabled)"
+                : "Auto-detect"}
         </button>
       </div>
+
+      {autoDetectDisabled && (
+        <p className="text-xs text-amber-400">
+          Auto-detect is temporarily disabled — it was freezing the page on some devices. Use
+          the buttons below to place holds manually instead.
+        </p>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {TYPE_OPTIONS.map(({ type, label, icon: Icon }) => (

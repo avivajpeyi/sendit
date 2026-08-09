@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
 import { Pause, Play, Loader2 } from "lucide-react";
 import { usePoseDetection } from "@/hooks/usePoseDetection";
@@ -109,18 +109,6 @@ export default function Home() {
     setCurrentTimeMs(0);
   }, []);
 
-  // OpenCV.js's WASM module is large and can take a while to load and
-  // compile on first use. Kick that load off in the background once the
-  // video itself has finished loading (result is cached) so it's more
-  // likely to already be ready by the time the user clicks "Auto-detect".
-  // Deliberately waits for videoReady rather than firing on videoUrl —
-  // starting this large download/compile at the same time the video is
-  // trying to load competed for bandwidth and main-thread time badly
-  // enough on mobile to stall the video's own metadata load.
-  useEffect(() => {
-    if (!videoReady) return;
-    loadOpenCv().catch(() => undefined);
-  }, [videoReady]);
 
   const handleAnalyze = useCallback(async () => {
     const video = videoRef.current;
@@ -344,6 +332,7 @@ export default function Home() {
               isAutoDetecting={isAutoDetecting}
               isCalibratingBackground={isCalibratingBackground}
               autoDetectError={autoDetectError}
+              autoDetectDisabled
             />
 
             <div className="rounded-lg border border-neutral-800 bg-neutral-900 p-4">
